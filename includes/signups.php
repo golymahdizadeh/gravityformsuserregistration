@@ -17,8 +17,14 @@ class GFUserSignups {
 			if ( empty( $column_exists ) ) {
 
 				// New primary key for signups.
-				$wpdb->query( "ALTER TABLE $wpdb->signups ADD signup_id BIGINT(20) NOT NULL AUTO_INCREMENT PRIMARY KEY FIRST" );
-				$wpdb->query( "ALTER TABLE $wpdb->signups DROP INDEX domain" );
+				$result = $wpdb->query( "ALTER TABLE $wpdb->signups ADD signup_id BIGINT(20) NOT NULL AUTO_INCREMENT PRIMARY KEY FIRST" );
+				if ( false === $result ) {
+					gf_user_registration()->log_error( sprintf( 'Failed to add signup_id column to signups table. Database error: %s', $wpdb->last_error ) );
+				}
+				$result = $wpdb->query( "ALTER TABLE $wpdb->signups DROP INDEX domain" );
+				if ( false === $result ) {
+					gf_user_registration()->log_error( sprintf( 'Failed to drop domain index from signups table. Database error: %s', $wpdb->last_error ) );
+				}
 
 			}
 
@@ -274,8 +280,18 @@ class GFSignup {
 			$this->$key = $value;
 		}
 
-		$this->meta   = unserialize( $signup->meta );
-		$this->lead   = GFFormsModel::get_lead( $this->meta['lead_id'] );
+		$this->meta = unserialize( $signup->meta );
+		if ( ! is_array( $this->meta ) || empty( $this->meta['lead_id'] ) ) {
+			$this->error = new WP_Error( 'invalid_signup_meta', __( 'Signup meta data is invalid or missing lead_id.' ) );
+			return;
+		}
+
+		$this->lead = GFFormsModel::get_lead( $this->meta['lead_id'] );
+		if ( ! $this->lead ) {
+			$this->error = new WP_Error( 'missing_lead', sprintf( __( 'Could not retrieve lead (ID: %s) for signup.' ), $this->meta['lead_id'] ) );
+			return;
+		}
+
 		$this->form   = GFFormsModel::get_form_meta( $this->lead['form_id'] );
 		$this->config = gf_user_registration()->get_filtered_single_submission_feed( $this->lead, $this->form );
 
@@ -294,7 +310,13 @@ class GFSignup {
 			return new WP_Error( 'already_active', __( 'The user is already active.' ), $signup );
 		}
 
-		return new GFSignup( $signup );
+		$gf_signup = new GFSignup( $signup );
+
+		if ( isset( $gf_signup->error ) && is_wp_error( $gf_signup->error ) ) {
+			return $gf_signup->error;
+		}
+
+		return $gf_signup;
 	}
 
 	function get_activation_type() {
@@ -313,6 +335,10 @@ class GFSignup {
 			'activated' => $now,
 			'meta'      => serialize( $this->meta ),
 		), array( 'activation_key' => $this->activation_key ) );
+
+		if ( false === $result ) {
+			gf_user_registration()->log_error( sprintf( 'Failed to mark signup as activated (key: %s). Database error: %s', $this->activation_key, $wpdb->last_error ) );
+		}
 
 		return $result;
 	}
