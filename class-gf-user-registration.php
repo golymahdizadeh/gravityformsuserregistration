@@ -748,7 +748,16 @@ class GF_User_Registration extends GFFeedAddOn {
 		$this->log( sprintf( 'User has not been created for this entry (ID: %d).', $entry_id ) );
 
 		$entry = GFAPI::get_entry( $entry_id );
-		$form  = GFAPI::get_form( $entry['form_id'] );
+		if ( is_wp_error( $entry ) ) {
+			$this->log_error( sprintf( 'Could not retrieve entry (ID: %d): %s', $entry_id, $entry->get_error_message() ) );
+			return;
+		}
+
+		$form = GFAPI::get_form( $entry['form_id'] );
+		if ( ! $form || is_wp_error( $form ) ) {
+			$this->log_error( sprintf( 'Could not retrieve form (ID: %s) for entry (ID: %d).', $entry['form_id'], $entry_id ) );
+			return;
+		}
 
 		$this->log( 'Calling maybe_process_feed(). The first feed with matching conditions will be processed.' );
 
@@ -826,7 +835,10 @@ class GF_User_Registration extends GFFeedAddOn {
 			$update_args['role'] = $role;
 		}
 
-		wp_update_user( $update_args );
+		$update_result = wp_update_user( $update_args );
+		if ( is_wp_error( $update_result ) ) {
+			$this->log_error( sprintf( 'Failed to update user (ID: %d) after creation: %s', $user_id, $update_result->get_error_message() ) );
+		}
 
 		$this->send_wp_new_user_notification( $entry, $form, $feed, $user_id );
 
@@ -1320,7 +1332,13 @@ class GF_User_Registration extends GFFeedAddOn {
 		}
 
 		$user_id = wp_update_user( $user );
-		$role    = rgar( $meta, 'role' );
+
+		if ( is_wp_error( $user_id ) ) {
+			$this->log_error( sprintf( 'Failed to update user: %s', $user_id->get_error_message() ) );
+			return array_merge( array( 'user_id' => new WP_Error( 'update_failed', $user_id->get_error_message() ) ), $user_data );
+		}
+
+		$role = rgar( $meta, 'role' );
 
 		// if a role is provied and it is not the 'preserve' option, update the role
 		if ( $role && $role != 'gfur_preserve_role' ) {
@@ -1544,6 +1562,7 @@ class GF_User_Registration extends GFFeedAddOn {
 		$blog_id   = wpmu_create_blog( $site_data['domain'], $site_data['path'], $site_data['title'], $user_id, $site_meta, $current_site->id );
 
 		if ( is_wp_error( $blog_id ) ) {
+			$this->log_error( sprintf( 'Failed to create multisite blog for user (ID: %d): %s', $user_id, $blog_id->get_error_message() ) );
 			return false;
 		}
 
@@ -3164,6 +3183,9 @@ class GF_User_Registration extends GFFeedAddOn {
 	public function get_username_field_for_feed_settings() {
 
 		$form = GFAPI::get_form( rgget( 'id' ) );
+		if ( ! $form || is_wp_error( $form ) || empty( $form['fields'] ) ) {
+			return null;
+		}
 
 		foreach ( $form['fields'] as $field ) {
 
@@ -3454,6 +3476,9 @@ class GF_User_Registration extends GFFeedAddOn {
 
 		// Prevent creation of new feeds if an update feed already exists.
 		$form = GFAPI::get_form( rgget( 'id' ) );
+		if ( ! $form || is_wp_error( $form ) ) {
+			return false;
+		}
 
 		return ! $this->has_feed_type( 'update', $form );
 
@@ -4087,6 +4112,10 @@ class GF_User_Registration extends GFFeedAddOn {
 
 		$result = wp_update_user( get_object_vars( $new_data ) );
 
+		if ( is_wp_error( $result ) ) {
+			$this->log_error( sprintf( 'Failed to update user property "%s" for user (ID: %d): %s', $prop_key, $user_id, $result->get_error_message() ) );
+		}
+
 		return $result;
 	}
 
@@ -4449,6 +4478,10 @@ class GF_User_Registration extends GFFeedAddOn {
 
 			// Get entry object.
 			$entry = GFAPI::get_entry( $entry_id );
+			if ( is_wp_error( $entry ) ) {
+				$this->log_error( sprintf( 'Could not retrieve entry (ID: %s) during automatic deletion filter: %s', $entry_id, $entry->get_error_message() ) );
+				continue;
+			}
 
 			// Find pending activations for entry.
 			$pending_activations_found = gf_pending_activations()->get_pending_activations( $entry['form_id'], array( 'lead_id' => $entry['id'], 'get_total' => true ) ) > 0;
@@ -4716,7 +4749,7 @@ class GF_User_Registration extends GFFeedAddOn {
 				$message .= sprintf( __( 'Username: %s' ), $user->user_login ) . "\r\n\r\n";
 				$message .= sprintf( __( 'Email: %s' ), $user->user_email ) . "\r\n";
 
-				$result = @wp_mail( get_option( 'admin_email' ), sprintf( __( '[%s] New User Registration' ), $blogname ), $message );
+				$result = wp_mail( get_option( 'admin_email' ), sprintf( __( '[%s] New User Registration' ), $blogname ), $message );
 				gf_user_registration()->log_wp_mail( $result, 'admin' );
 
 				if ( 'admin' === $notify || ( empty( $plaintext_pass ) && empty( $notify ) ) ) {
@@ -4796,12 +4829,18 @@ class GF_User_Registration extends GFFeedAddOn {
 							$entry_id = get_user_meta( $user_id, '_gform-entry-id', true );
 						}
 						$entry = GFAPI::get_entry( $entry_id );
+						if ( is_wp_error( $entry ) ) {
+							return $input;
+						}
 						// Get consent inputs values from entry meta, since it's not stored in the user meta.
 						$value["{$field->id}.1"] = '1';
 						$value["{$field->id}.2"] = $entry["{$field->id}.2"];
 						$value["{$field->id}.3"] = $entry["{$field->id}.3"];
 
 						$form  = GFAPI::get_form( $form_id );
+						if ( ! $form || is_wp_error( $form ) ) {
+							return $input;
+						}
 						$input = $field->get_field_input( $form, $value, $entry );
 					}
 				}
