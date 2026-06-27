@@ -45,7 +45,7 @@ class GF_Pending_Activations_List extends WP_List_Table {
 
 		foreach ( $pending_activations as $pending_activation ) {
 
-			$signup_meta = unserialize( $pending_activation->meta );
+			$signup_meta = maybe_unserialize( $pending_activation->meta );
 
 			$lead = RGFormsModel::get_lead( rgar( $signup_meta, 'lead_id' ) );
 

@@ -72,7 +72,7 @@ get_header(); ?>
 
 		<?php } else {
 
-			$key    = ! empty( $_GET[ $var ] ) ? $_GET[ $var ] : $_POST['key'];
+			$key    = ! empty( $_GET[ $var ] ) ? sanitize_text_field( wp_unslash( $_GET[ $var ] ) ) : sanitize_text_field( wp_unslash( $_POST['key'] ) );
 			$result = GFUserSignups::activate_signup( $key );
 			if ( is_wp_error( $result ) ) {
 				if ( 'already_active' == $result->get_error_code() || 'blog_taken' == $result->get_error_code() ) {
@@ -94,7 +94,9 @@ get_header(); ?>
 					echo '<p>' . $result->get_error_message() . '</p>';
 				}
 			} else {
-				extract( $result );
+				$user_id       = isset( $result["user_id"] ) ? $result["user_id"] : 0;
+				$password_hash = isset( $result["password_hash"] ) ? $result["password_hash"] : false;
+				$blog_id       = isset( $result["blog_id"] ) ? $result["blog_id"] : 0;
 				$url  = is_multisite() ? get_blogaddress_by_id( (int) $blog_id ) : home_url( '', 'http' );
 				$user = new WP_User( (int) $user_id );
 				?>
@@ -106,7 +108,7 @@ get_header(); ?>
 					<p>
 						<span class="h3"><?php _e( 'Password:' ); ?></span>
 						<?php
-						if ( $result['password_hash'] ) {
+						if ( $password_hash ) {
 							esc_html_e( 'Set at registration.', 'gravityformsuserregistration' );
 						} elseif ( ! empty( $user->user_activation_key ) ) {
 							esc_html_e( 'Check your email for the set password link.', 'gravityformsuserregistration' );

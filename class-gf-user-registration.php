@@ -1200,7 +1200,7 @@ class GF_User_Registration extends GFFeedAddOn {
 					if ( gf_user_registration()->is_json( $value ) ) {
 						$value = json_decode( $value, true );
 					} elseif ( is_serialized( $value ) ) {
-						$value       = unserialize( $value );
+						$value       = maybe_unserialize( $value );
 						$list_values = array();
 
 						if ( is_array( $value ) ) {
@@ -1977,8 +1977,8 @@ class GF_User_Registration extends GFFeedAddOn {
 				'description'               => false,
 				'logged_in_avatar'          => true,
 				'logged_in_message'         => '',
-				'login_redirect'            => rgget( 'redirect_to' ) ? rgget( 'redirect_to' ) : $_SERVER['REQUEST_URI'],
-				'logout_redirect'           => rgget( 'redirect_to' ) ? rgget( 'redirect_to' ) : $_SERVER['REQUEST_URI'],
+				'login_redirect'            => rgget( 'redirect_to' ) ? sanitize_text_field( rgget( 'redirect_to' ) ) : wp_unslash( $_SERVER['REQUEST_URI'] ),
+				'logout_redirect'           => rgget( 'redirect_to' ) ? sanitize_text_field( rgget( 'redirect_to' ) ) : wp_unslash( $_SERVER['REQUEST_URI'] ),
 				'registration_link_display' => 'true',
 				'registration_link_text'    => esc_html__( 'Register', 'gravityformsuserregistration' ),
 				'forgot_password_display'   => 'true',
@@ -2040,8 +2040,8 @@ class GF_User_Registration extends GFFeedAddOn {
 				'logged_in_links'       => array(),
 				'logged_in_message'     => '',
 				'logged_out_links'      => array(),
-				'login_redirect'        => ( isset( $_SERVER['HTTPS'] ) ? 'https' : 'http' ) . '://' . $_SERVER['HTTP_HOST'] . $_SERVER['REQUEST_URI'],
-				'logout_redirect'       => ( isset( $_SERVER['HTTPS'] ) ? 'https' : 'http' ) . '://' . $_SERVER['HTTP_HOST'] . $_SERVER['REQUEST_URI'],
+				'login_redirect'        => esc_url_raw( home_url( wp_unslash( $_SERVER['REQUEST_URI'] ) ) ),
+				'logout_redirect'       => esc_url_raw( home_url( wp_unslash( $_SERVER['REQUEST_URI'] ) ) ),
 				'tabindex'              => null,
 			)
 		);
@@ -2062,7 +2062,7 @@ class GF_User_Registration extends GFFeedAddOn {
 
 			// Prepare logout URL.
 			if ( empty( $args['logout_redirect'] ) ) {
-				$logout_url = wp_logout_url( ( isset( $_SERVER['HTTPS'] ) ? 'https' : 'http' ) . '://' . $_SERVER['HTTP_HOST'] . $_SERVER['REQUEST_URI'] );
+				$logout_url = wp_logout_url( esc_url_raw( home_url( wp_unslash( $_SERVER['REQUEST_URI'] ) ) ) );
 			} else {
 				$logout_url = wp_logout_url( $args['logout_redirect'] );
 			}
@@ -2149,7 +2149,10 @@ class GF_User_Registration extends GFFeedAddOn {
 			require_once( GFCommon::get_base_path() . '/form_display.php' );
 		}
 
-		extract( $args );
+		$display_title       = isset( $args['display_title'] ) ? $args['display_title'] : true;
+		$display_description = isset( $args['display_description'] ) ? $args['display_description'] : false;
+		$login_redirect      = isset( $args['login_redirect'] ) ? $args['login_redirect'] : '';
+		$tabindex            = isset( $args['tabindex'] ) ? $args['tabindex'] : null;
 
 		/* Get the login form. */
 		$form = $this->login_form_object();
@@ -2165,7 +2168,7 @@ class GF_User_Registration extends GFFeedAddOn {
 
 		/* Ensure login redirect URL isn't empty. */
 		if ( rgblank( $login_redirect ) ) {
-			$login_redirect = ( isset( $_SERVER['HTTPS'] ) ? 'https' : 'http' ) . '://' . $_SERVER['HTTP_HOST'] . $_SERVER['REQUEST_URI'];
+			$login_redirect = esc_url_raw( home_url( wp_unslash( $_SERVER['REQUEST_URI'] ) ) );
 		}
 
 		/* Open Gravity Form wrapper and form tag. */

@@ -259,14 +259,21 @@ class GF_Pending_Activations {
 			$form_id = '';
 		}
 
-		extract( wp_parse_args( $args, array(
+		$defaults = wp_parse_args( $args, array(
 			'order'     => 'DESC',
 			'order_by'  => 'registered',
 			'page'      => 1,
 			'per_page'  => 10,
 			'get_total' => false,
 			'lead_id'   => false
-		) ) );
+		) );
+
+		$order    = in_array( strtoupper( $defaults['order'] ), array( 'ASC', 'DESC' ), true ) ? strtoupper( $defaults['order'] ) : 'DESC';
+		$order_by = preg_match( '/^[a-zA-Z_]+$/', $defaults['order_by'] ) ? $defaults['order_by'] : 'registered';
+		$page     = absint( $defaults['page'] );
+		$per_page = absint( $defaults['per_page'] );
+		$get_total = (bool) $defaults['get_total'];
+		$lead_id   = $defaults['lead_id'];
 
 		if ( ! is_multisite() ) {
 			require_once( gf_user_registration()->get_base_path() . '/includes/signups.php' );
@@ -286,9 +293,9 @@ class GF_Pending_Activations {
 		$where[] = "s.active = 0";
 		$where   = 'WHERE ' . implode( ' AND ', $where );
 
-		$order        = "ORDER BY {$order_by} {$order}";
+		$order_clause = "ORDER BY {$order_by} {$order}";
 		$offset       = ( $page * $per_page ) - $per_page;
-		$limit_offset = $get_total ? '' : "LIMIT $per_page OFFSET $offset";
+		$limit_offset = $get_total ? '' : $wpdb->prepare( 'LIMIT %d OFFSET %d', $per_page, $offset );
 		$method       = $get_total ? 'get_var' : 'get_results';
 
 		if ( $form_id ) {
@@ -307,7 +314,7 @@ class GF_Pending_Activations {
                 INNER JOIN {$wpdb->signups} s ON CONVERT(s.activation_key USING {$charset_db}) = CONVERT(lm.meta_value USING {$charset_db}) {$collate} AND lm.meta_key = 'activation_key'
                 INNER JOIN {$entry_table} l ON l.id = lm.{$entry_id_column}
                 $where
-                $order
+                $order_clause
                 $limit_offset";
 
 			$results = $wpdb->$method( $sql );
@@ -318,7 +325,7 @@ class GF_Pending_Activations {
 			$results = $wpdb->$method( "
                 $select FROM $wpdb->signups s
                 $where
-                $order
+                $order_clause
                 $limit_offset"
 			);
 
