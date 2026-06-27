@@ -8,6 +8,9 @@ GFForms::include_feed_addon_framework();
 // Includes deprecated functionality for backwards compatibility
 require_once( plugin_dir_path( __FILE__ ) . 'includes/deprecated.php');
 
+// Includes shared utility methods
+require_once( plugin_dir_path( __FILE__ ) . 'includes/class-gf-user-registration-utilities.php');
+
 /**
  * User Registration functionality using the add-on framework
  *
@@ -2040,8 +2043,8 @@ class GF_User_Registration extends GFFeedAddOn {
 				'logged_in_links'       => array(),
 				'logged_in_message'     => '',
 				'logged_out_links'      => array(),
-				'login_redirect'        => ( isset( $_SERVER['HTTPS'] ) ? 'https' : 'http' ) . '://' . $_SERVER['HTTP_HOST'] . $_SERVER['REQUEST_URI'],
-				'logout_redirect'       => ( isset( $_SERVER['HTTPS'] ) ? 'https' : 'http' ) . '://' . $_SERVER['HTTP_HOST'] . $_SERVER['REQUEST_URI'],
+				'login_redirect'        => GF_User_Registration_Utilities::get_current_request_url(),
+				'logout_redirect'       => GF_User_Registration_Utilities::get_current_request_url(),
 				'tabindex'              => null,
 			)
 		);
@@ -2062,23 +2065,15 @@ class GF_User_Registration extends GFFeedAddOn {
 
 			// Prepare logout URL.
 			if ( empty( $args['logout_redirect'] ) ) {
-				$logout_url = wp_logout_url( ( isset( $_SERVER['HTTPS'] ) ? 'https' : 'http' ) . '://' . $_SERVER['HTTP_HOST'] . $_SERVER['REQUEST_URI'] );
+				$logout_url = wp_logout_url( GF_User_Registration_Utilities::get_current_request_url() );
 			} else {
 				$logout_url = wp_logout_url( $args['logout_redirect'] );
 			}
 
 			/* If a logged in template exists, display that. */
-			if ( file_exists( get_stylesheet_directory() . '/gravityformsuserregistration-loggedin.php' ) ) {
-
-				ob_start();
-
-				include( get_stylesheet_directory() . '/gravityformsuserregistration-loggedin.php' );
-
-				$html = ob_get_contents();
-				ob_end_clean();
-
-				return $html;
-
+			$template_html = GF_User_Registration_Utilities::load_template( 'gravityformsuserregistration-loggedin.php', compact( 'args', 'current_user', 'logout_url' ) );
+			if ( false !== $template_html ) {
+				return $template_html;
 			}
 
 			/* Prepare the logged in message. */
@@ -2117,17 +2112,9 @@ class GF_User_Registration extends GFFeedAddOn {
 		} else {
 
 			/* Load the login form template file if it exists. */
-			if ( file_exists( get_stylesheet_directory() . '/gravityformsuserregistration-login.php' ) ) {
-
-				ob_start();
-
-				include get_stylesheet_directory() . '/gravityformsuserregistration-login.php';
-
-				$html = ob_get_contents();
-				ob_end_clean();
-
-				return $html;
-
+			$template_html = GF_User_Registration_Utilities::load_template( 'gravityformsuserregistration-login.php', compact( 'args' ) );
+			if ( false !== $template_html ) {
+				return $template_html;
 			} else {
 
 				return $this->get_login_form_html( $args );
@@ -2165,7 +2152,7 @@ class GF_User_Registration extends GFFeedAddOn {
 
 		/* Ensure login redirect URL isn't empty. */
 		if ( rgblank( $login_redirect ) ) {
-			$login_redirect = ( isset( $_SERVER['HTTPS'] ) ? 'https' : 'http' ) . '://' . $_SERVER['HTTP_HOST'] . $_SERVER['REQUEST_URI'];
+			$login_redirect = GF_User_Registration_Utilities::get_current_request_url();
 		}
 
 		/* Open Gravity Form wrapper and form tag. */
@@ -2544,7 +2531,7 @@ class GF_User_Registration extends GFFeedAddOn {
 								'name'  => 'custom_registration_page_enable',
 							),
 						),
-						'tooltip' => sprintf( '<h6>%s</h6> %s', esc_html__( 'Custom Registration Page', 'gravityformsuserregistration' ), esc_html__( 'When users attempt to access the default WordPress registration page, they will be redirected to this custom page instead.', 'gravityformsuserregistration' ) ),
+						'tooltip' => GF_User_Registration_Utilities::format_tooltip( esc_html__( 'Custom Registration Page', 'gravityformsuserregistration' ), esc_html__( 'When users attempt to access the default WordPress registration page, they will be redirected to this custom page instead.', 'gravityformsuserregistration' ) ),
 						'onclick' => version_compare( GFForms::$version, '2.5-dev-1', '<' ) ? 'jQuery( "form#gform-settings" ).submit();' : '',
 					),
 					array(
@@ -2634,7 +2621,7 @@ class GF_User_Registration extends GFFeedAddOn {
 					'type'     => 'text',
 					'required' => true,
 					'class'    => 'medium',
-					'tooltip'  => sprintf( '<h6>%s</h6> %s', esc_html__( 'Name', 'gravityformsuserregistration' ), esc_html__( 'Enter a feed name to uniquely identify this setup.', 'gravityformsuserregistration' ) )
+					'tooltip'  => GF_User_Registration_Utilities::format_tooltip( esc_html__( 'Name', 'gravityformsuserregistration' ), esc_html__( 'Enter a feed name to uniquely identify this setup.', 'gravityformsuserregistration' ) )
 				),
 				array(
 					'name'     => 'feedType',
@@ -2661,51 +2648,37 @@ class GF_User_Registration extends GFFeedAddOn {
 				'values'  => '_notempty_'
 			),
 			'fields'      => array(
-				array(
-					'name'     => 'username',
-					'label'    => esc_html__( 'Username', 'gravityformsuserregistration' ),
-					'type'     => 'field_select',
-					'args'     => array(
-						'callback' => array( $this, 'is_applicable_field_for_field_select' )
-					),
-					'default_value' => $this->get_username_field_for_feed_settings(),
-					'required' => true,
-					'class'    => 'medium',
-					'tooltip'  => sprintf( '<h6>%s</h6> %s', esc_html__( 'Username', 'gravityformsuserregistration' ), esc_html__( 'Select the form field that should be used for the user\'s username.', 'gravityformsuserregistration' ) ),
-					'dependency' => array(
-						'field'  => 'feedType',
-						'values' => 'create'
-					),
+				GF_User_Registration_Utilities::make_field_select(
+					'username',
+					esc_html__( 'Username', 'gravityformsuserregistration' ),
+					esc_html__( 'Username', 'gravityformsuserregistration' ),
+					esc_html__( 'Select the form field that should be used for the user\'s username.', 'gravityformsuserregistration' ),
+					array(
+						'default_value' => $this->get_username_field_for_feed_settings(),
+						'required'      => true,
+						'dependency'    => array(
+							'field'  => 'feedType',
+							'values' => 'create',
+						),
+					)
 				),
-				array(
-					'name'     => 'first_name',
-					'label'    => esc_html__( 'First Name', 'gravityformsuserregistration' ),
-					'type'     => 'field_select',
-					'args'     => array(
-						'callback' => array( $this, 'is_applicable_field_for_field_select' )
-					),
-					'class'    => 'medium',
-					'tooltip'  => sprintf( '<h6>%s</h6> %s', esc_html__( 'First Name', 'gravityformsuserregistration' ), esc_html__( 'Select the form field that should be used for the user\'s first name.', 'gravityformsuserregistration' ) )
+				GF_User_Registration_Utilities::make_field_select(
+					'first_name',
+					esc_html__( 'First Name', 'gravityformsuserregistration' ),
+					esc_html__( 'First Name', 'gravityformsuserregistration' ),
+					esc_html__( 'Select the form field that should be used for the user\'s first name.', 'gravityformsuserregistration' )
 				),
-				array(
-					'name'     => 'last_name',
-					'label'    => esc_html__( 'Last Name', 'gravityformsuserregistration' ),
-					'type'     => 'field_select',
-					'args'     => array(
-						'callback' => array( $this, 'is_applicable_field_for_field_select' )
-					),
-					'class'    => 'medium',
-					'tooltip'  => sprintf( '<h6>%s</h6> %s', esc_html__( 'Last Name', 'gravityformsuserregistration' ), esc_html__( 'Select the form field that should be used for the user\'s last name.', 'gravityformsuserregistration' ) )
+				GF_User_Registration_Utilities::make_field_select(
+					'last_name',
+					esc_html__( 'Last Name', 'gravityformsuserregistration' ),
+					esc_html__( 'Last Name', 'gravityformsuserregistration' ),
+					esc_html__( 'Select the form field that should be used for the user\'s last name.', 'gravityformsuserregistration' )
 				),
-				array(
-					'name'     => 'nickname',
-					'label'    => esc_html__( 'Nickname', 'gravityformsuserregistration' ),
-					'type'     => 'field_select',
-					'args'     => array(
-						'callback' => array( $this, 'is_applicable_field_for_field_select' )
-					),
-					'class'    => 'medium',
-					'tooltip'  => sprintf( '<h6>%s</h6> %s', esc_html__( 'Nickname', 'gravityformsuserregistration' ), esc_html__( 'Select the form field that should be used for the user\'s nickname.', 'gravityformsuserregistration' ) )
+				GF_User_Registration_Utilities::make_field_select(
+					'nickname',
+					esc_html__( 'Nickname', 'gravityformsuserregistration' ),
+					esc_html__( 'Nickname', 'gravityformsuserregistration' ),
+					esc_html__( 'Select the form field that should be used for the user\'s nickname.', 'gravityformsuserregistration' )
 				),
 				array(
 					'name'     => 'displayname',
@@ -2713,7 +2686,7 @@ class GF_User_Registration extends GFFeedAddOn {
 					'type'     => 'select',
 					'class'    => 'medium',
 					'choices'  => $this->get_display_name_choices(),
-					'tooltip'  => sprintf( '<h6>%s</h6> %s', esc_html__( 'Display Name', 'gravityformsuserregistration' ), esc_html__( 'Select how the user\'s name should be displayed publicly.', 'gravityformsuserregistration' ) )
+					'tooltip'  => GF_User_Registration_Utilities::format_tooltip( esc_html__( 'Display Name', 'gravityformsuserregistration' ), esc_html__( 'Select how the user\'s name should be displayed publicly.', 'gravityformsuserregistration' ) )
 				),
 				array(
 					'name'        => 'email',
@@ -2727,7 +2700,7 @@ class GF_User_Registration extends GFFeedAddOn {
 					'required'    => ! $is_update_feed,
 					'class'       => 'medium',
 					'no_choices'  => esc_html__( 'You must have at least one Email Address field.', 'gravityformsuserregistration' ),
-					'tooltip'     => sprintf( '<h6>%s</h6> %s', esc_html__( 'Email Address', 'gravityformsuserregistration' ), esc_html__( 'Select the form field that should be used for the user\'s email address.', 'gravityformsuserregistration' ) )
+					'tooltip'     => GF_User_Registration_Utilities::format_tooltip( esc_html__( 'Email Address', 'gravityformsuserregistration' ), esc_html__( 'Select the form field that should be used for the user\'s email address.', 'gravityformsuserregistration' ) )
 				),
 				array(
 					'name'     => 'password',
@@ -2739,7 +2712,7 @@ class GF_User_Registration extends GFFeedAddOn {
 						'input_types'          => array( 'password' ),
 						'append_choices'       => $this->get_extra_password_choices()
 					),
-					'tooltip'  => sprintf( '<h6>%s</h6> %s', esc_html__( 'Password', 'gravityformsuserregistration' ), esc_html__( 'Select the form field that should be used for the user\'s password or select "Set Password via Email Link" to have a URL emailed to the the user where they can set their password.', 'gravityformsuserregistration' ) ),
+					'tooltip'  => GF_User_Registration_Utilities::format_tooltip( esc_html__( 'Password', 'gravityformsuserregistration' ), esc_html__( 'Select the form field that should be used for the user\'s password or select "Set Password via Email Link" to have a URL emailed to the the user where they can set their password.', 'gravityformsuserregistration' ) ),
 				),
 				array(
 					'name'     => 'role',
@@ -2748,7 +2721,7 @@ class GF_User_Registration extends GFFeedAddOn {
 					'required' => true,
 					'class'    => 'medium',
 					'choices'  => $this->get_roles_as_choices(),
-					'tooltip'  => sprintf( '<h6>%s</h6> %s', esc_html__( 'Role', 'gravityformsuserregistration' ), esc_html__( 'Select the role the user should be assigned.', 'gravityformsuserregistration' ) ),
+					'tooltip'  => GF_User_Registration_Utilities::format_tooltip( esc_html__( 'Role', 'gravityformsuserregistration' ), esc_html__( 'Select the role the user should be assigned.', 'gravityformsuserregistration' ) ),
 					'default_value'    => 'gfur_preserve_role',
 					'dependency' => array(
 						'field'  => 'createSite',
@@ -2826,7 +2799,7 @@ class GF_User_Registration extends GFFeedAddOn {
 						'label'    => esc_html__( 'Site Address', 'gravityformsuserregistration' ),
 						'name'     => 'siteAddress',
 						'required' => true,
-						'tooltip'  => sprintf( '<h6>%s</h6> %s', esc_html__( 'Site Address', 'gravityformsuserregistration' ), esc_html__( 'Select the form field that should be used for the site address.', 'gravityformsuserregistration' ) ),
+						'tooltip'  => GF_User_Registration_Utilities::format_tooltip( esc_html__( 'Site Address', 'gravityformsuserregistration' ), esc_html__( 'Select the form field that should be used for the site address.', 'gravityformsuserregistration' ) ),
 						'type'     => 'field_select',
 						'class'    => 'medium',
 						'dependency'  => array(
@@ -2838,7 +2811,7 @@ class GF_User_Registration extends GFFeedAddOn {
 						'label'    => esc_html__( 'Site Title', 'gravityformsuserregistration' ),
 						'name'     => 'siteTitle',
 						'required' => true,
-						'tooltip'  => sprintf( '<h6>%s</h6> %s', esc_html__( 'Site Title', 'gravityformsuserregistration' ), esc_html__( 'Select the form field that should be used for the site title.', 'gravityformsuserregistration' ) ),
+						'tooltip'  => GF_User_Registration_Utilities::format_tooltip( esc_html__( 'Site Title', 'gravityformsuserregistration' ), esc_html__( 'Select the form field that should be used for the site title.', 'gravityformsuserregistration' ) ),
 						'type'     => 'field_select',
 						'class'    => 'medium',
 						'dependency'  => array(
@@ -2852,7 +2825,7 @@ class GF_User_Registration extends GFFeedAddOn {
 						'type'     => 'select',
 						'class'    => 'medium',
 						'choices'  => $this->get_roles_as_choices(),
-						'tooltip'  => sprintf( '<h6>%s</h6> %s', esc_html__( 'Site Role', 'gravityformsuserregistration' ), esc_html__( 'Select role the user should be assigned on the newly created site.', 'gravityformsuserregistration' ) ),
+						'tooltip'  => GF_User_Registration_Utilities::format_tooltip( esc_html__( 'Site Role', 'gravityformsuserregistration' ), esc_html__( 'Select role the user should be assigned on the newly created site.', 'gravityformsuserregistration' ) ),
 						'required' => true,
 						'dependency'  => array(
 							'field'   => 'createSite',
@@ -2865,7 +2838,7 @@ class GF_User_Registration extends GFFeedAddOn {
 						'type'     => 'select',
 						'class'    => 'medium',
 						'choices'  => $this->get_roles_as_choices( true ),
-						'tooltip'  => sprintf( '<h6>%s</h6> %s', esc_html__( 'Current Site Role', 'gravityformsuserregistration' ), esc_html__( 'Select role the user should be assigned on the site they registered from. This option overrides the "Role" option under User Settings.', 'gravityformsuserregistration' ) ),
+						'tooltip'  => GF_User_Registration_Utilities::format_tooltip( esc_html__( 'Current Site Role', 'gravityformsuserregistration' ), esc_html__( 'Select role the user should be assigned on the site they registered from. This option overrides the "Role" option under User Settings.', 'gravityformsuserregistration' ) ),
 						'default_value' => $is_update_feed ? 'gfur_preserve_role' : '',
 						'dependency'  => array(
 							'field'   => 'createSite',
@@ -2884,7 +2857,7 @@ class GF_User_Registration extends GFFeedAddOn {
 								'default_value' => 1
 							)
 						),
-						'tooltip' => sprintf( '<h6>%s</h6> %s', esc_html__( 'Send Email?', 'gravityformsuserregistration' ), sprintf( esc_html__( 'Specify whether to send the new site details to the user by email. %sEnabled by default.%s', 'gravityformsuserregistration' ), '<em class="enabled-by-default">', '</em>' ) ),
+						'tooltip' => GF_User_Registration_Utilities::format_tooltip( esc_html__( 'Send Email?', 'gravityformsuserregistration' ), sprintf( esc_html__( 'Specify whether to send the new site details to the user by email. %sEnabled by default.%s', 'gravityformsuserregistration' ), '<em class="enabled-by-default">', '</em>' ) ),
 					),
 				)
 			);
@@ -2931,7 +2904,7 @@ class GF_User_Registration extends GFFeedAddOn {
 								'<strong>', '</strong>', '<br>', '<code>', '</code>'
 							) )
 					),
-					'tooltip' => sprintf( '<h6>%s</h6> %s', esc_html__( 'Send Email?', 'gravityformsuserregistration' ), sprintf( esc_html__( 'Specify whether an email (or notification) should be sent to the new user about their account. %sEnabled by default.%s', 'gravityformsuserregistration' ), '<em class="enabled-by-default">', '</em>' ) ),
+					'tooltip' => GF_User_Registration_Utilities::format_tooltip( esc_html__( 'Send Email?', 'gravityformsuserregistration' ), sprintf( esc_html__( 'Specify whether an email (or notification) should be sent to the new user about their account. %sEnabled by default.%s', 'gravityformsuserregistration' ), '<em class="enabled-by-default">', '</em>' ) ),
 					'dependency'  => array(
 						'field'   => 'feedType',
 						'values'  => 'create'
@@ -2956,7 +2929,7 @@ class GF_User_Registration extends GFFeedAddOn {
 								'value' => 'manual'
 							)
 						),
-						'tooltip' => sprintf( '<h6>%s</h6> %s',
+						'tooltip' => GF_User_Registration_Utilities::format_tooltip(
 							esc_html__( 'User Activation Type', 'gravityformsuserregistration' ),
 							sprintf(
 								esc_html__( '%3$s
@@ -2966,7 +2939,7 @@ class GF_User_Registration extends GFFeedAddOn {
 							)
 						)
 					),
-					'tooltip'     => sprintf( '<h6>%s</h6> %s', esc_html__( 'User Activation', 'gravityformsuserregistration' ), esc_html__( 'Send users an email with an activation link. Users are only registered once they have activated their accounts.', 'gravityformsuserregistration' ) ),
+					'tooltip'     => GF_User_Registration_Utilities::format_tooltip( esc_html__( 'User Activation', 'gravityformsuserregistration' ), esc_html__( 'Send users an email with an activation link. Users are only registered once they have activated their accounts.', 'gravityformsuserregistration' ) ),
 					'dependency'  => array(
 						'field'   => 'feedType',
 						'values'  => 'create'
@@ -2979,8 +2952,8 @@ class GF_User_Registration extends GFFeedAddOn {
 					'checkbox_label' => esc_html__( 'Enable', 'gravityformsuserregistration' ),
 					'instructions'   => $is_update_feed ? esc_html__( 'Update user if', 'gravityformsuserregistration' ) : esc_html__( 'Register user if', 'gravityformsuserregistration' ),
 					'tooltip'        => $is_update_feed ?
-						sprintf( '<h6>%s</h6> %s', esc_html__( 'Update Condition', 'gravityformsuserregistration' ), esc_html__( 'When the update condition is enabled, form submissions will only update the user when the condition is met. The user data will always be populated into the form.', 'gravityformsuserregistration' ) ) :
-						sprintf( '<h6>%s</h6> %s', esc_html__( 'Registration Condition', 'gravityformsuserregistration' ), esc_html__( 'When the registration condition is enabled, form submissions will only register the user when the condition is met.', 'gravityformsuserregistration' ) )
+						GF_User_Registration_Utilities::format_tooltip( esc_html__( 'Update Condition', 'gravityformsuserregistration' ), esc_html__( 'When the update condition is enabled, form submissions will only update the user when the condition is met. The user data will always be populated into the form.', 'gravityformsuserregistration' ) ) :
+						GF_User_Registration_Utilities::format_tooltip( esc_html__( 'Registration Condition', 'gravityformsuserregistration' ), esc_html__( 'When the registration condition is enabled, form submissions will only register the user when the condition is met.', 'gravityformsuserregistration' ) )
 				)
 			)
 		);
@@ -3000,7 +2973,7 @@ class GF_User_Registration extends GFFeedAddOn {
 						'default_value' => 1
 					)
 				),
-				'tooltip' => sprintf( '<h6>%s</h6> %s', esc_html__( 'Set Post Author', 'gravityformsuserregistration' ), sprintf( esc_html__( 'When a form submission creates a post and registers a user, set the new user as the post author. %sEnabled by default.%s', 'gravityformsuserregistration' ), '<em class="enabled-by-default">', '</em>' ) ),
+				'tooltip' => GF_User_Registration_Utilities::format_tooltip( esc_html__( 'Set Post Author', 'gravityformsuserregistration' ), sprintf( esc_html__( 'When a form submission creates a post and registers a user, set the new user as the post author. %sEnabled by default.%s', 'gravityformsuserregistration' ), '<em class="enabled-by-default">', '</em>' ) ),
 				'dependency'  => array(
 					'field'   => 'feedType',
 					'values'  => 'create'
@@ -4157,7 +4130,8 @@ class GF_User_Registration extends GFFeedAddOn {
 	public static function get_user_by_entry_id( $entry_id, $id_only = false ) {
 		global $wpdb;
 
-		$user_id = $wpdb->get_var( $wpdb->prepare( "SELECT user_id FROM {$wpdb->usermeta} WHERE ( meta_key = 'entry_id' OR meta_key = '_gform-entry-id' OR meta_key = '_gform-update-entry-id' ) AND meta_value = %d LIMIT 1", $entry_id ) );
+		$meta_keys_sql = GF_User_Registration_Utilities::get_entry_meta_keys_sql();
+		$user_id = $wpdb->get_var( $wpdb->prepare( "SELECT user_id FROM {$wpdb->usermeta} WHERE {$meta_keys_sql} AND meta_value = %d LIMIT 1", $entry_id ) );
 
 		if ( ! $user_id ) {
 			return false;
@@ -4173,7 +4147,8 @@ class GF_User_Registration extends GFFeedAddOn {
 	public static function get_site_by_entry_id( $entry_id ) {
 		global $wpdb;
 
-		$site_id = $wpdb->get_var( $wpdb->prepare( "SELECT site_id FROM $wpdb->sitemeta WHERE ( meta_key = 'entry_id' OR meta_key = '_gform-entry_id' OR meta_key = '_gform-update-entry-id' ) AND meta_value = %d", $entry_id ) );
+		$meta_keys_sql = GF_User_Registration_Utilities::get_entry_meta_keys_sql();
+		$site_id = $wpdb->get_var( $wpdb->prepare( "SELECT site_id FROM $wpdb->sitemeta WHERE {$meta_keys_sql} AND meta_value = %d", $entry_id ) );
 
 		if ( ! $site_id ) {
 			$user = self::get_user_by_entry_id( $entry_id );
@@ -4181,11 +4156,13 @@ class GF_User_Registration extends GFFeedAddOn {
 				$sites = get_blogs_of_user( $user->ID );
 
 				if ( $sites ) {
+					$entry_meta_keys = GF_User_Registration_Utilities::ENTRY_ID_META_KEYS;
 					foreach ( $sites as $_site_id => $site ) {
-						if ( $entry_id == get_blog_option( $_site_id, 'entry_id' ) || $entry_id == get_blog_option( $_site_id, '_gform-entry_id' ) || $entry_id == get_blog_option( $_site_id, '_gform-update-entry-id' ) ) {
-							$site_id = $_site_id;
-
-							break;
+						foreach ( $entry_meta_keys as $meta_key ) {
+							if ( $entry_id == get_blog_option( $_site_id, $meta_key ) ) {
+								$site_id = $_site_id;
+								break 2;
+							}
 						}
 					}
 				}
